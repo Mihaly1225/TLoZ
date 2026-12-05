@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>La luz de Avalón</title>
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/game.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <div><p class="eyebrow">CRÓNICAS DE LA MESA ROTA</p><h1>La luz de Avalón</h1></div>
+    <button id="pause" type="button" aria-label="Pausar o reanudar">Pausa</button>
+  </header>
+  <section class="game" aria-label="Juego de aventura">
+    <canvas id="view" width="960" height="576" aria-label="Vista cenital de la aventura"></canvas>
+    <div class="hud"><span id="health" aria-label="Salud"></span><span id="quest"></span></div>
+    <canvas id="minimap" width="144" height="112" aria-label="Mapa del valle y ubicación de los sellos"></canvas>
+    <div id="notice" role="status" hidden></div>
+    <div id="overlay">
+      <div class="card">
+        <p id="chapter" class="eyebrow"></p>
+        <h2 id="heading"></h2>
+        <p id="story"></p>
+        <form id="seed-form">
+          <label id="seed-field">Semilla <input id="seed" name="semilla" type="text" maxlength="40" autocomplete="off" spellcheck="false"></label>
+          <div class="menu-actions">
+            <button id="proceed" type="submit"></button>
+            <button id="new-world" type="button" hidden>Nuevo mundo</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </section>
+  <footer><span><span id="location"></span> · Semilla <code id="seed-code"></code></span><span><kbd>WASD</kbd> o <kbd>↑↓←→</kbd> Mover · <kbd>Clic</kbd> o <kbd>Espacio</kbd> Atacar hacia el cursor · <kbd>E</kbd> Interactuar</span></footer>
+  <div class="touch" aria-label="Controles táctiles">
+    <div class="dpad">
+      <button data-key="arrowup" aria-label="Arriba">↑</button>
+      <button data-key="arrowleft" aria-label="Izquierda">←</button>
+      <button data-key="arrowdown" aria-label="Abajo">↓</button>
+      <button data-key="arrowright" aria-label="Derecha">→</button>
+    </div>
+    <div class="actions"><button data-key=" " type="button">Atacar</button><button data-key="e" type="button">Interactuar</button></div>
+  </div>
+</main>
+</body>
+</html>

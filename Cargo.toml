@@ -1,0 +1,8 @@
+[package]
+name = "luz-de-avalon"
+version = "0.6.0"
+edition = "2021"
+description = "Aventura cenital de Avalón con un mundo por fragmentos"
+
+[dependencies]
+macroquad = { version = "0.4.14", default-features = false }
