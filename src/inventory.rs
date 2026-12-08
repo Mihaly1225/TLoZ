@@ -6,19 +6,88 @@ pub const SUPPLY_SIZE: usize = 1000;
 pub const CHEST_SIZE: usize = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BonePart {
+    Bone,
+    Spine,
+    Skull,
+}
+
+impl BonePart {
+    const ALL: [Self; 3] = [Self::Bone, Self::Spine, Self::Skull];
+
+    pub fn roll(seed: u64) -> Self {
+        match seed % 100 {
+            0..=74 => Self::Bone,
+            75..=94 => Self::Spine,
+            _ => Self::Skull,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Bone => "Hueso",
+            Self::Spine => "Columna vertebral",
+            Self::Skull => "Cráneo",
+        }
+    }
+
+    pub fn pickup_hint(self) -> &'static str {
+        match self {
+            Self::Bone => "E · Recoger hueso",
+            Self::Spine => "E · Recoger columna vertebral",
+            Self::Skull => "E · Recoger cráneo",
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::Bone => "Hueso de un esqueleto de las ruinas.",
+            Self::Spine => "Una hilera de vértebras de un esqueleto de las ruinas.",
+            Self::Skull => "Cráneo de un esqueleto de las ruinas. Botín poco común.",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Item {
     Potion(Potion),
     Weapon(Weapon),
     Arrows,
     Stones,
+    Driftwood,
+    Shell,
+    Remains(BonePart),
 }
 
 impl Item {
+    pub fn spawn_supplies() -> impl Iterator<Item = Stack> {
+        std::iter::once(Stack::new(Self::Arrows, 99))
+            .chain(Weapon::ALL.iter().copied().map(|weapon| match weapon {
+                Weapon::Pebble => Stack::new(Self::Stones, 99),
+                _ => Stack::new(Self::Weapon(weapon), 1),
+            }))
+            .chain(
+                Potion::ALL
+                    .iter()
+                    .copied()
+                    .map(|potion| Stack::new(Self::Potion(potion), 99)),
+            )
+            .chain([Stack::new(Self::Driftwood, 1), Stack::new(Self::Shell, 1)])
+            .chain(
+                BonePart::ALL
+                    .into_iter()
+                    .map(|part| Stack::new(Self::Remains(part), 1)),
+            )
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::Weapon(weapon) => weapon.name(),
             Self::Arrows => "Flechas",
             Self::Stones => "Piedras arrojables",
+            Self::Driftwood => "Palitos de playa",
+            Self::Shell => "Conchas marinas",
+            Self::Remains(part) => part.name(),
             Self::Potion(Potion::Health) => "Poción de salud",
             Self::Potion(Potion::Mana) => "Poción de maná",
         }
@@ -36,7 +105,7 @@ impl Item {
         match self {
             Self::Weapon(_) => 1,
             Self::Potion(_) => 9,
-            Self::Arrows | Self::Stones => 32,
+            Self::Arrows | Self::Stones | Self::Driftwood | Self::Shell | Self::Remains(_) => 32,
         }
     }
 }

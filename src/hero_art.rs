@@ -155,9 +155,9 @@ fn boot(hip: Vec2, foot: Vec2, facing: Vec2) {
     );
 }
 
-pub fn draw(hero: &Hero, aim: Vec2, lights: &[Glow]) {
-    let at = hero.position;
-    let offset = aim - at;
+pub fn draw(hero: &Hero, lift: f32, aim: Vec2, lights: &[Glow]) {
+    let at = hero.position - Vec2::Y * lift;
+    let offset = aim - hero.position;
     let aim = if offset.length_squared() > 4.0 {
         offset.y.atan2(offset.x)
     } else {
@@ -339,7 +339,7 @@ fn weapon_sprite(grip: Vec2, blade: Vec2, weapon: Weapon, lights: &[Glow]) {
         block(grip - Vec2::splat(1.1), Vec2::splat(2.4), STEEL);
         return;
     }
-    if weapon == Weapon::Bow {
+    if weapon.is_bow() {
         let tail = grip - edge * 9.0;
         let head = grip + edge * 9.0;
         let notches = [
@@ -350,9 +350,40 @@ fn weapon_sprite(grip: Vec2, blade: Vec2, weapon: Weapon, lights: &[Glow]) {
             head,
         ];
         for pair in notches.windows(2) {
-            segment(pair[0], pair[1], 1.9, Color::from_rgba(176, 121, 69, 255));
+            segment(
+                pair[0],
+                pair[1],
+                1.9,
+                if weapon == Weapon::Stormbow {
+                    TINTS[2]
+                } else {
+                    Color::from_rgba(176, 121, 69, 255)
+                },
+            );
         }
         segment(tail, head, 0.55, STEEL);
+        return;
+    }
+    if weapon == Weapon::Enchantedblade {
+        enchanted_edge(grip, blade, 1.0);
+        segment(grip - edge * 4.1, grip + edge * 4.1, 1.8, DARK);
+        segment(grip - edge * 3.5, grip + edge * 3.5, 0.7, TINTS[5]);
+        return;
+    }
+    if matches!(weapon, Weapon::Fairycharm | Weapon::Rosestaff) {
+        segment(grip - blade * 9.0, tip, 2.7, DARK);
+        segment(
+            grip - blade * 7.0,
+            tip - blade * 3.0,
+            0.9,
+            Color::from_hex(0x90a260),
+        );
+        if weapon == Weapon::Fairycharm {
+            crate::effects::fairy_sprite(tip, blade, 0.0, 0.53);
+        } else {
+            draw_poly(tip.x, tip.y, 6, 4.7, 0.0, Color::from_hex(0xba2350));
+            draw_poly(tip.x, tip.y, 6, 2.8, 30.0, TINTS[7]);
+        }
         return;
     }
     if weapon == Weapon::Wolftotem {
@@ -518,4 +549,43 @@ pub fn slash(position: Vec2, attack: Attack) {
             );
         }
     }
+}
+
+pub fn enchanted_edge(grip: Vec2, axis: Vec2, intensity: f32) {
+    let side = axis.perp();
+    let shoulder = grip + axis * 20.0;
+    let tip = grip + axis * 27.0;
+    let outline = [
+        grip + side * 2.6,
+        shoulder + side * 2.6,
+        tip,
+        shoulder - side * 2.6,
+        grip - side * 2.6,
+    ];
+    for index in 1..outline.len() - 1 {
+        draw_triangle(
+            outline[0],
+            outline[index],
+            outline[index + 1],
+            Color {
+                a: intensity,
+                ..TINTS[5]
+            },
+        );
+    }
+    segment(
+        grip + axis,
+        tip - axis * 2.0,
+        1.1,
+        Color {
+            a: intensity,
+            ..WHITE
+        },
+    );
+    segment(
+        grip - side * 1.9,
+        shoulder - side * 1.9,
+        0.7,
+        Color::from_hex(0x425b9c),
+    );
 }

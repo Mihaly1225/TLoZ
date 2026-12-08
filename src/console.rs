@@ -1,3 +1,4 @@
+use crate::weather::Forecast;
 use crate::{game::Game, label, render::FRAME, world::ChunkCoord, GOLD, MUTED, PANEL, TEXT};
 use macroquad::prelude::*;
 use std::collections::VecDeque;
@@ -7,7 +8,8 @@ enum Command {
     Help,
     Teleport(ChunkCoord),
     Time(Option<f32>),
-    Lens(Option<bool>),
+    Speed(Option<f32>),
+    Weather(Option<Forecast>),
 }
 
 fn parse(line: &str) -> Result<Command, &'static str> {
@@ -31,9 +33,21 @@ fn parse(line: &str) -> Result<Command, &'static str> {
             }
         }
         ["time"] => Ok(Command::Time(None)),
-        ["lens"] => Ok(Command::Lens(None)),
-        ["lens", "on"] => Ok(Command::Lens(Some(true))),
-        ["lens", "off"] => Ok(Command::Lens(Some(false))),
+        ["velocidad" | "timescale"] => Ok(Command::Speed(None)),
+        ["velocidad" | "timescale", value] => value
+            .parse::<f32>()
+            .ok()
+            .filter(|rate| (0.25..=120.0).contains(rate))
+            .map(|rate| Command::Speed(Some(rate)))
+            .ok_or("Usa velocidad entre 0.25 y 120."),
+        ["clima"] => Ok(Command::Weather(None)),
+        ["clima", option] => match *option {
+            "auto" => Ok(Command::Weather(Some(Forecast::Automatic))),
+            "despejado" => Ok(Command::Weather(Some(Forecast::Clear))),
+            "nublado" => Ok(Command::Weather(Some(Forecast::Cloudy))),
+            "lluvia" | "nieve" => Ok(Command::Weather(Some(Forecast::Precipitation))),
+            _ => Err("Usa clima auto, despejado, nublado o lluvia."),
+        },
         ["time", value] => {
             let (hour, minute) = value.split_once(':').unwrap_or((value, "0"));
             let hour = hour.parse::<u8>().ok().filter(|&h| h < 24);
@@ -47,7 +61,6 @@ fn parse(line: &str) -> Result<Command, &'static str> {
         }
         ["tp", ..] => Err("Uso: tp X Y (coordenadas de chunk)."),
         ["time", ..] => Err("Uso: time HH:MM."),
-        ["lens", ..] => Err("Usa lens, lens on o lens off."),
         _ => Err("Comando desconocido. Escribe help."),
     }
 }
@@ -79,8 +92,11 @@ impl Console {
         self.log.push_back(text.into());
     }
 
-    pub fn input(&mut self, game: &mut Game) {
+    pub fn input(&mut self, game: &mut Game) -> bool {
         while let Some(c) = get_char_pressed() {
+            if c == '|' {
+                return true;
+            }
             if !c.is_control() && c.is_ascii() && self.input.len() < 62 {
                 self.input.push(c);
             }
@@ -89,7 +105,7 @@ impl Console {
             self.input.pop();
         }
         if !is_key_pressed(KeyCode::Enter) || self.input.trim().is_empty() {
-            return;
+            return false;
         }
         let line = std::mem::take(&mut self.input);
         self.line(format!("> {line}"));
@@ -98,8 +114,13 @@ impl Console {
                 self.line("help                 Muestra los comandos");
                 self.line("tp X Y               Teletransporte a un chunk");
                 self.line("time [HH:MM]         Consulta o fija la hora");
-                self.line("lens [on|off]        Muestra hitboxes, nombres y bioma");
-                self.line("Ejemplos · tp 5 -4 (nieve) · time 22:00");
+                self.line("velocidad [N]        Multiplica la hora, el clima y el secado");
+                self.line("clima [auto|despejado|nublado|lluvia|nieve]");
+                let [north, south] = game.world.generator.snow_centers();
+                self.line(format!(
+                    "Nieve norte · tp {} {}   Nieve sur · tp {} {}",
+                    north.x, north.y, south.x, south.y
+                ));
             }
             Ok(Command::Teleport(coord)) => {
                 if game.teleport(coord) {
@@ -114,16 +135,28 @@ impl Console {
                 }
                 self.line(format!("Hora del valle: {}", clock_text(game.hour)));
             }
-            Ok(Command::Lens(value)) => {
-                game.lens = value.unwrap_or(!game.lens);
-                self.line(if game.lens {
-                    "Lente activada."
-                } else {
-                    "Lente desactivada."
-                });
+            Ok(Command::Speed(rate)) => {
+                if let Some(rate) = rate {
+                    game.clock_rate = rate;
+                }
+                self.line(format!("Velocidad del mundo ×{}", game.clock_rate));
+            }
+            Ok(Command::Weather(forecast)) => {
+                if let Some(forecast) = forecast {
+                    game.world.weather.choose(forecast);
+                    if forecast == Forecast::Precipitation {
+                        self.line("Se nubla antes de precipitar. En la nieve caerán copos.");
+                    }
+                }
+                let cold = game.world.generator.snow_strength(game.hero.position) >= 0.60;
+                self.line(format!(
+                    "Clima local · {}",
+                    game.world.weather.description(cold)
+                ));
             }
             Err(reason) => self.line(reason),
         }
+        false
     }
 
     pub fn draw(&self) {
@@ -153,8 +186,6 @@ mod tests {
         assert!(parse("time 24:00").is_err());
         assert!(parse("tp 12000000 3").is_err());
         assert!(parse("tp -9").is_err());
-        assert_eq!(parse("lens"), Ok(Command::Lens(None)));
-        assert_eq!(parse("lens on"), Ok(Command::Lens(Some(true))));
-        assert_eq!(parse("lens off"), Ok(Command::Lens(Some(false))));
+        assert!(parse("lens on").is_err());
     }
 }

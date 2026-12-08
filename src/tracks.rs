@@ -1,4 +1,4 @@
-use crate::world::World;
+use crate::world::{Terrain, World};
 use macroquad::prelude::*;
 use std::collections::VecDeque;
 
@@ -10,6 +10,7 @@ pub struct Footprint {
     pub angle: f32,
     pub radius: f32,
     pub time: f32,
+    pub sand: bool,
 }
 
 #[derive(Default)]
@@ -43,7 +44,8 @@ impl Stride {
         let side = if self.left { 1.0 } else { -1.0 };
         self.left = !self.left;
         let point = to - direction * self.distance + direction.perp() * (side * radius * 0.54);
-        if world.snow_at(point) < 0.5 {
+        let sand = world.interior.is_none() && world.terrain_at(point) == Some(Terrain::Beach);
+        if !sand && world.snow_at(point) < 0.5 {
             return;
         }
         if marks.len() == MAX_FOOTPRINTS {
@@ -54,6 +56,7 @@ impl Stride {
             angle: direction.to_angle().to_degrees(),
             radius,
             time,
+            sand,
         });
     }
 }

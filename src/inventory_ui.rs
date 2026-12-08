@@ -1,3 +1,4 @@
+use crate::touch_controls::Pointer;
 use crate::{
     arsenal::Potion,
     button, centered,
@@ -9,6 +10,7 @@ use crate::{
 };
 use macroquad::prelude::*;
 
+const MOUNTS: Rect = Rect::new(7.0, 177.0, 78.0, 40.0);
 const CLOSE: Rect = Rect::new(759.0, 66.0, 100.0, 34.0);
 const TAKE: Rect = Rect::new(684.0, 474.0, 153.0, 39.0);
 const USE: Rect = Rect::new(517.0, 474.0, 153.0, 39.0);
@@ -57,6 +59,7 @@ pub struct InventoryPanel {
     status: String,
     page: usize,
     drag: Option<Drag>,
+    mounts_open: bool,
 }
 
 impl InventoryPanel {
@@ -88,12 +91,30 @@ impl InventoryPanel {
         }
     }
 
-    pub fn input(&mut self, game: &mut Game, cursor: Vec2, clicked: bool) -> bool {
-        let (_, wheel) = mouse_wheel();
+    pub fn input(&mut self, game: &mut Game, pointer: Pointer) -> bool {
+        let cursor = pointer.point;
+        if pointer.pressed && MOUNTS.contains(cursor) {
+            self.mounts_open = !self.mounts_open;
+            self.drag = None;
+            return false;
+        }
+        if self.mounts_open {
+            if pointer.pressed {
+                let selected = game
+                    .owned_mounts()
+                    .enumerate()
+                    .find_map(|(index, horse)| mount_slot(index).contains(cursor).then_some(horse));
+                if let Some(horse) = selected {
+                    game.mounts.select(horse);
+                }
+            }
+            return pointer.pressed && CLOSE.contains(cursor);
+        }
+        let wheel = pointer.wheel;
         if wheel != 0.0 && game.supply_open() && cursor.x >= 496.0 {
             self.change_page(game, if wheel > 0.0 { -1 } else { 1 });
         }
-        if is_mouse_button_released(MouseButton::Left) {
+        if pointer.released {
             if let Some(drag) = self.drag.take() {
                 if drag.start.distance_squared(cursor) > 16.0 {
                     if let Some(slot) = self.slot_at(game, cursor) {
@@ -102,8 +123,10 @@ impl InventoryPanel {
                     }
                 }
             }
+        } else if !pointer.down && !pointer.pressed {
+            self.drag = None;
         }
-        if !clicked {
+        if !pointer.pressed {
             return false;
         }
         if CLOSE.contains(cursor) {
@@ -160,7 +183,7 @@ impl InventoryPanel {
         self.selected = self
             .slot_at(game, cursor)
             .filter(|&slot| stack(game, slot).is_some());
-        self.drag = self.selected.map(|from| Drag {
+        self.drag = self.selected.filter(|_| pointer.down).map(|from| Drag {
             from,
             start: cursor,
         });
@@ -188,6 +211,61 @@ impl InventoryPanel {
             None,
         );
         button(CLOSE, "Cerrar", false, cursor);
+
+        button(
+            MOUNTS,
+            if self.mounts_open {
+                "Objetos"
+            } else {
+                "Monturas"
+            },
+            self.mounts_open,
+            cursor,
+        );
+        if self.mounts_open {
+            draw_rectangle(89.0, 114.0, 173.0, 323.0, Color::from_hex(0x182831));
+            label("Monturas", 106.0, 147.0, 22, GOLD, None);
+            label("Caballos adquiridos", 106.0, 173.0, 14, MUTED, None);
+            if game.owned_mounts().next().is_none() {
+                centered(
+                    "El establo está en Hondonada de Espigas.",
+                    550.0,
+                    259.0,
+                    19,
+                    TEXT,
+                    None,
+                );
+            }
+            for (index, horse) in game.owned_mounts().enumerate() {
+                let slot = mount_slot(index);
+                let selected = game.mounts.selected == Some(horse);
+                draw_rectangle(slot.x, slot.y, slot.w, slot.h, CELL);
+                draw_rectangle_lines(
+                    slot.x,
+                    slot.y,
+                    slot.w,
+                    slot.h,
+                    1.4,
+                    if selected || slot.contains(cursor) {
+                        GOLD
+                    } else {
+                        RIM
+                    },
+                );
+                let x = slot.center().x;
+                crate::mount::draw(horse, vec2(x, slot.y + 65.0), 0.0, 0.0, true);
+                centered(horse.name(), x, slot.y + 94.0, 16, TEXT, None);
+                centered(
+                    if selected { "Equipado" } else { "Elegir" },
+                    x,
+                    slot.y + 120.0,
+                    14,
+                    GOLD,
+                    None,
+                );
+            }
+            return;
+        }
 
         let used = game.bag.slots.iter().flatten().count();
         label(
@@ -265,10 +343,12 @@ impl InventoryPanel {
             label(stack.item.name(), 117.0, 483.0, 21, TEXT, font);
             let description = match stack.item {
                 Item::Weapon(weapon) => weapon.description(),
-                Item::Potion(Potion::Health) => "Recupera 50 de salud en 5 segundos.",
-                Item::Potion(Potion::Mana) => "Recupera 50 de maná en 5 segundos.",
+                Item::Potion(potion) => potion.description(),
                 Item::Arrows => "Munición del arco.",
                 Item::Stones => "Cada lanzamiento usa una piedra.",
+                Item::Driftwood => "Pequeño trozo de madera arrastrado por el mar.",
+                Item::Shell => "Concha recogida en la arena.",
+                Item::Remains(part) => part.description(),
             };
             label(
                 if self.status.is_empty() {
@@ -323,9 +403,13 @@ impl InventoryPanel {
     }
 }
 
+fn mount_slot(index: usize) -> Rect {
+    Rect::new(280.0 + index as f32 * 187.0, 170.0, 172.0, 139.0)
+}
+
 pub fn hotbar(game: &Game) {
     for i in 0..HOTBAR_SIZE {
-        let bounds = Rect::new(343.0 + i as f32 * 46.0, 476.0, 42.0, 44.0);
+        let bounds = hotbar_bounds(i);
         draw_slot(bounds, game.bag.slots[i], i == game.hotbar, false);
         label(
             &(i + 1).to_string(),
@@ -337,7 +421,7 @@ pub fn hotbar(game: &Game) {
         );
     }
     if let Some(stack) = game.bag.slots[game.hotbar] {
-        let detail = if stack.item == Item::Weapon(crate::arsenal::Weapon::Bow) {
+        let detail = if matches!(stack.item, Item::Weapon(weapon) if weapon.is_bow()) {
             format!(
                 "{} · {} flechas",
                 stack.item.name(),
@@ -347,9 +431,25 @@ pub fn hotbar(game: &Game) {
             stack.item.name().to_owned()
         };
         let box_width = measure_text(&detail, None, 17, 1.0).width + 18.0;
-        draw_rectangle(480.0 - box_width * 0.5, 447.0, box_width, 22.0, PANEL);
-        centered(&detail, 480.0, 463.0, 17, TEXT, None);
+        draw_rectangle(
+            480.0 - box_width * 0.5,
+            FRAME.y - 129.0,
+            box_width,
+            22.0,
+            PANEL,
+        );
+        centered(&detail, 480.0, FRAME.y - 113.0, 17, TEXT, None);
     }
+}
+
+pub fn hotbar_at(scale: f32, point: Vec2) -> Option<usize> {
+    let anchor = vec2(FRAME.x * 0.5, FRAME.y);
+    let point = anchor + (point - anchor) / scale;
+    (0..HOTBAR_SIZE).find(|&slot| hotbar_bounds(slot).contains(point))
+}
+
+fn hotbar_bounds(slot: usize) -> Rect {
+    Rect::new(343.0 + slot as f32 * 46.0, FRAME.y - 100.0, 42.0, 44.0)
 }
 
 fn draw_slot(bounds: Rect, stack: Option<Stack>, active: bool, hovered: bool) {
@@ -386,7 +486,7 @@ fn draw_slot(bounds: Rect, stack: Option<Stack>, active: bool, hovered: bool) {
     }
 }
 
-fn item_icon(item: Item, at: Vec2) {
+pub fn item_icon(item: Item, at: Vec2) {
     let (x, y) = (at.x, at.y);
     match item {
         Item::Potion(potion) => {
@@ -399,11 +499,19 @@ fn item_icon(item: Item, at: Vec2) {
             draw_rectangle(x - 6.0, y - 3.0, 12.0, 11.0, color);
             draw_rectangle(x - 5.0, y - 4.0, 2.0, 10.0, TEXT);
         }
-        Item::Weapon(crate::arsenal::Weapon::Bow) => {
+        Item::Weapon(weapon) if weapon.is_bow() => {
+            let bow = if weapon == crate::arsenal::Weapon::Stormbow {
+                TINTS[2]
+            } else {
+                GOLD
+            };
             draw_line(x - 8.0, y + 11.0, x + 1.0, y - 11.0, 1.0, TEXT);
-            draw_line(x + 1.0, y - 11.0, x + 9.0, y - 2.0, 2.0, GOLD);
-            draw_line(x + 9.0, y - 2.0, x + 6.0, y + 7.0, 2.0, GOLD);
-            draw_line(x + 6.0, y + 7.0, x - 8.0, y + 11.0, 2.0, GOLD);
+            draw_line(x + 1.0, y - 11.0, x + 9.0, y - 2.0, 2.0, bow);
+            draw_line(x + 9.0, y - 2.0, x + 6.0, y + 7.0, 2.0, bow);
+            draw_line(x + 6.0, y + 7.0, x - 8.0, y + 11.0, 2.0, bow);
+        }
+        Item::Weapon(crate::arsenal::Weapon::Fairycharm) => {
+            crate::effects::fairy_sprite(at, Vec2::Y, 0.06, 0.86)
         }
         Item::Weapon(crate::arsenal::Weapon::Wolftotem) => {
             draw_line(x - 7.0, y + 11.0, x + 5.0, y - 6.0, 3.5, GOLD);
@@ -453,6 +561,23 @@ fn item_icon(item: Item, at: Vec2) {
                     TEXT,
                 );
             }
+        }
+        Item::Remains(part) => crate::skeleton::remains(part, at, 2.0),
+        Item::Driftwood => {
+            draw_line(
+                x - 7.0,
+                y + 5.0,
+                x + 7.0,
+                y - 5.0,
+                3.5,
+                Color::from_rgba(152, 105, 77, 255),
+            );
+            draw_line(x + 1.0, y - 1.0, x, y - 7.0, 2.4, GOLD);
+        }
+        Item::Shell => {
+            draw_poly(x, y, 7, 8.0, 24.0, Color::from_rgba(225, 149, 142, 255));
+            draw_rectangle(x - 5.0, y - 2.0, 10.0, 2.0, TEXT);
+            draw_rectangle(x - 3.0, y + 2.0, 6.0, 2.0, GOLD);
         }
         Item::Stones => {
             for (dx, dy, size) in [(-6.0, 2.0, 8.0), (2.0, -6.0, 7.0), (6.0, 5.0, 5.0)] {

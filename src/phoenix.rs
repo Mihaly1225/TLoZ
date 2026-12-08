@@ -1,13 +1,10 @@
-use crate::world::TILE;
+use crate::{game::Enemy, geometry::Hitbox, phoenix_contours};
 use macroquad::prelude::*;
-
-pub const REST_TIME: f32 = 4.35;
-pub const FLIGHT_TIME: f32 = 8.58;
 
 const REST_FRAMES: [f32; 6] = [0.42, 0.62, 0.86, 1.05, 1.18, 1.45];
 const FLIGHT_FRAMES: [f32; 10] = [0.10, 0.17, 0.23, 0.29, 0.37, 0.44, 0.52, 0.60, 0.69, 0.78];
 const CELL: f32 = 512.0;
-const SIZE: f32 = 106.0;
+pub const SIZE: f32 = 198.0;
 
 pub struct Pose {
     pub position: Vec2,
@@ -23,31 +20,45 @@ fn frame_at(time: f32, ends: &[f32]) -> usize {
 }
 
 impl Pose {
-    pub fn at(spawn: Vec2, time: f32) -> Self {
-        // This point lies inside the clearing around every seed's starting road.
-        let perch = spawn + vec2(3.0, -1.0) * TILE;
-        let elapsed = time.rem_euclid(REST_TIME + FLIGHT_TIME);
-        if elapsed < REST_TIME {
-            return Self {
-                position: perch,
-                altitude: 0.0,
-                flying: false,
-                faces_left: false,
-                frame: frame_at(elapsed, &REST_FRAMES),
-            };
-        }
-
-        let flight = elapsed - REST_TIME;
-        let progress = flight / FLIGHT_TIME;
-        let ease = |t: f32| t * t * (3.0 - 2.0 * t);
-        let angle = ease(progress) * std::f32::consts::TAU;
-        let lift = (flight.min(FLIGHT_TIME - flight) / 1.1).clamp(0.0, 1.0);
+    pub fn boss(enemy: &Enemy, time: f32) -> Self {
+        let flying = enemy.moving() || enemy.windup > 0.0;
+        let altitude = if flying {
+            9.0 + (time * 7.4).sin() * 4.0
+        } else {
+            0.0
+        };
         Self {
-            position: perch + vec2(angle.sin() * 76.0, (1.0 - angle.cos()) * 21.0),
-            altitude: ease(lift) * (28.0 + 4.0 * angle.sin()),
-            flying: true,
-            faces_left: angle.cos() < 0.0,
-            frame: frame_at(flight + 0.29, &FLIGHT_FRAMES),
+            position: enemy.position,
+            altitude,
+            flying,
+            faces_left: enemy.faces_left,
+            frame: if flying {
+                frame_at(time * 1.04, &FLIGHT_FRAMES)
+            } else {
+                frame_at(time, &REST_FRAMES)
+            },
+        }
+    }
+    fn pivot(&self) -> Vec2 {
+        ((((self.position - Vec2::Y * self.altitude) - self.offset()) * 2.0).round() * 0.5)
+            + self.offset()
+    }
+
+    fn offset(&self) -> Vec2 {
+        let x = if self.faces_left { CELL - 310.0 } else { 310.0 };
+        vec2(x, 450.0) * (SIZE / CELL)
+    }
+
+    pub fn hitbox(&self) -> Hitbox {
+        let frames: &[crate::geometry::Shape] = if self.flying {
+            &phoenix_contours::FLIGHT
+        } else {
+            &phoenix_contours::REST
+        };
+        Hitbox {
+            origin: self.pivot(),
+            shape: frames[self.frame],
+            mirrored: self.faces_left,
         }
     }
 }
@@ -76,9 +87,7 @@ impl Art {
         } else {
             (&self.rest, 3)
         };
-        let pivot_x = if pose.faces_left { CELL - 310.0 } else { 310.0 };
-        let origin = pose.position - vec2(pivot_x, 450.0) * (SIZE / CELL) - Vec2::Y * pose.altitude;
-        let origin = (origin * 2.0).round() * 0.5;
+        let origin = pose.pivot() - pose.offset();
         draw_texture_ex(
             texture,
             origin.x,
